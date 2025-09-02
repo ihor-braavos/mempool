@@ -111,7 +111,8 @@ class BitcoindElectrsApi extends BitcoinApi implements AbstractBitcoinApi {
           startingIndex = pos + 1;
         }
       }
-      const endIndex = Math.min(startingIndex + 10, history.length);
+      // return up to 50 txs at a time
+      const endIndex = Math.min(startingIndex + 50, history.length);
 
       for (let i = startingIndex; i < endIndex; i++) {
         const tx = await this.$getRawTransaction(history[i].tx_hash, false, true);
@@ -123,6 +124,51 @@ class BitcoindElectrsApi extends BitcoinApi implements AbstractBitcoinApi {
     } catch (e: any) {
       loadingIndicators.setProgress('address-' + address, 100);
       throw new Error(typeof e === 'string' ? e : e && e.message || e);
+    }
+  }
+
+  async $getAddressUtxos(address: string): Promise<IEsploraApi.Utxo[]> {
+    const addressInfo = await this.bitcoindClient.validateAddress(address);
+    if (!addressInfo || !addressInfo.isvalid) {
+      return [];
+    }
+
+    try {
+      const utxos: {
+        tx_pos: number;
+        height: number;
+        tx_hash: string;
+        value: number;
+      }[] = await this.electrumClient.blockchainScripthash_listunspent(
+        this.encodeScriptHash(addressInfo.scriptPubKey)
+      );
+
+      const utxosFormatted: IEsploraApi.Utxo[] = [];
+      for (const utxo of utxos) {
+        let status;
+
+        if (utxo.height) {
+          status = {
+            confirmed: true,
+            block_height: utxo.height,
+          };
+        } else {
+          status = {
+            confirmed: false,
+          };
+        }
+
+        utxosFormatted.push({
+          txid: utxo.tx_hash,
+          vout: utxo.tx_pos,
+          status,
+          value: utxo.value,
+        });
+      }
+
+      return utxosFormatted;
+    } catch (e: any) {
+      throw new Error(typeof e === 'string' ? e : (e && e.message) || e);
     }
   }
 
